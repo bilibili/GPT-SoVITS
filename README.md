@@ -135,6 +135,13 @@ sudo apt install ffmpeg
 sudo apt install libsox-dev
 ```
 
+##### openSUSE Users
+
+```bash
+sudo zypper install ffmpeg
+sudo zypper install sox-devel
+```
+
 ##### Windows Users
 
 Download and place [ffmpeg.exe](https://huggingface.co/lj1995/VoiceConversionWebUI/blob/main/ffmpeg.exe) and [ffprobe.exe](https://huggingface.co/lj1995/VoiceConversionWebUI/blob/main/ffprobe.exe) in the GPT-SoVITS root
