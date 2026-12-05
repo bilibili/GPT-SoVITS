@@ -227,10 +227,10 @@ class Roformer_Loader:
 
         if self.config["training"]["target_instrument"] is not None:
             # if target instrument is specified, save target instrument as vocal and other instruments as others
-            # other instruments are caculated by subtracting target instrument from mixture
+            # other instruments are calculated by subtracting target instrument from mixture
             target_instrument = self.config["training"]["target_instrument"]
             other_instruments = [i for i in self.config["training"]["instruments"] if i != target_instrument]
-            other = mix_orig - res[target_instrument]  # caculate other instruments
+            other = mix_orig - res[target_instrument]  # calculate other instruments
 
             path_vocal = "{}/{}_{}.wav".format(vocal_root, file_base_name, target_instrument)
             path_other = "{}/{}_{}.wav".format(others_root, file_base_name, other_instruments[0])
