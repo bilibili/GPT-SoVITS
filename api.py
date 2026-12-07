@@ -142,6 +142,7 @@ RESP: 无
 
 import argparse
 import os
+import pickle
 import re
 import sys
 
@@ -384,9 +385,50 @@ class Sovits:
 
 
 from process_ckpt import get_sovits_version_from_path_fast, load_sovits_new
+from utils import HParams
+
+# Model files can be chosen over HTTP (/set_model), so they are read with the restricted
+# unpickler (weights_only=True). SoVITS weights written by the trainer keep their config as
+# utils.HParams, a plain data holder that the restricted unpickler has to be told about.
+if hasattr(torch.serialization, "add_safe_globals"):
+    torch.serialization.add_safe_globals([HParams])
 
 
-def get_sovits_weights(sovits_path):
+def check_model_path(path, extensions):
+    """Checks for a model path that came in over HTTP, done before the file system is touched."""
+    if not isinstance(path, str) or path.strip() == "":
+        raise ValueError("model path is required")
+    full_path = os.path.abspath(path)
+    if os.name == "nt" and full_path.startswith("\\\\"):
+        raise ValueError("network paths are not accepted for model files")
+    if os.path.splitext(full_path)[1].lower() not in extensions:
+        raise ValueError("model file must end with %s" % " or ".join(extensions))
+    if not os.path.isfile(full_path):
+        raise ValueError("model file not found: %s" % path)
+
+
+def load_weights_file(path, trusted, is_sovits=False):
+    """Load a checkpoint without running code stored in it.
+
+    Files named by the operator (command line, config.py) may fall back to full unpickling for
+    checkpoints the restricted unpickler cannot read; files named over HTTP never do.
+    """
+
+    def load(weights_only):
+        if is_sovits:
+            return load_sovits_new(path, weights_only=weights_only)
+        return torch.load(path, map_location="cpu", weights_only=weights_only)
+
+    try:
+        return load(weights_only=True)
+    except pickle.UnpicklingError as e:
+        if not trusted:
+            raise ValueError("%s is not a plain weights file and was not loaded" % path) from e
+        logger.warning("%s 无法以 weights_only=True 加载, 回退到完整反序列化" % path)
+        return load(weights_only=False)
+
+
+def get_sovits_weights(sovits_path, trusted=False):
     from config import pretrained_sovits_name
 
     version, model_version, if_lora_v3 = get_sovits_version_from_path_fast(sovits_path)
@@ -396,7 +438,7 @@ def get_sovits_weights(sovits_path):
     if if_lora_v3 == True and is_exist == False:
         logger.info("SoVITS %s 底模缺失，无法加载相应 LoRA 权重" % model_version)
 
-    dict_s2 = load_sovits_new(sovits_path)
+    dict_s2 = load_weights_file(sovits_path, trusted, is_sovits=True)
     hps = dict_s2["config"]
     hps = DictToAttrRecursive(hps)
     hps.model.semantic_frame_rate = "25hz"
@@ -448,7 +490,7 @@ def get_sovits_weights(sovits_path):
     if if_lora_v3 == False:
         vq_model.load_state_dict(dict_s2["weight"], strict=False)
     else:
-        vq_model.load_state_dict(load_sovits_new(path_sovits)["weight"], strict=False)
+        vq_model.load_state_dict(load_weights_file(path_sovits, True, is_sovits=True)["weight"], strict=False)
         lora_rank = dict_s2["lora_rank"]
         lora_config = LoraConfig(
             target_modules=["to_k", "to_q", "to_v", "to_out.0"],
@@ -476,8 +518,8 @@ global hz
 hz = 50
 
 
-def get_gpt_weights(gpt_path):
-    dict_s1 = torch.load(gpt_path, map_location="cpu", weights_only=False)
+def get_gpt_weights(gpt_path, trusted=False):
+    dict_s1 = load_weights_file(gpt_path, trusted)
     config = dict_s1["config"]
     max_sec = config["data"]["max_sec"]
     t2s_model = Text2SemanticLightningModule(config, "****", is_train=False)
@@ -493,10 +535,13 @@ def get_gpt_weights(gpt_path):
     return gpt
 
 
-def change_gpt_sovits_weights(gpt_path, sovits_path):
+def change_gpt_sovits_weights(gpt_path, sovits_path, trusted=False):
     try:
-        gpt = get_gpt_weights(gpt_path)
-        sovits = get_sovits_weights(sovits_path)
+        if not trusted:
+            check_model_path(gpt_path, (".ckpt",))
+            check_model_path(sovits_path, (".pth",))
+        gpt = get_gpt_weights(gpt_path, trusted)
+        sovits = get_sovits_weights(sovits_path, trusted)
     except Exception as e:
         return JSONResponse({"code": 400, "message": str(e)}, status_code=400)
 
@@ -1255,7 +1300,7 @@ parser.add_argument("-dr", "--default_refer_path", type=str, default="", help="�
 parser.add_argument("-dt", "--default_refer_text", type=str, default="", help="默认参考音频文本")
 parser.add_argument("-dl", "--default_refer_language", type=str, default="", help="默认参考音频语种")
 parser.add_argument("-d", "--device", type=str, default=g_config.infer_device, help="cuda / cpu")
-parser.add_argument("-a", "--bind_addr", type=str, default="0.0.0.0", help="default: 0.0.0.0")
+parser.add_argument("-a", "--bind_addr", type=str, default="127.0.0.1", help="default: 127.0.0.1")
 parser.add_argument("-p", "--port", type=int, default=g_config.api_port, help="default: 9880")
 parser.add_argument(
     "-fp", "--full_precision", action="store_true", default=False, help="覆盖config.is_half为False, 使用全精度"
@@ -1348,7 +1393,7 @@ if is_half:
 else:
     bert_model = bert_model.to(device)
     ssl_model = ssl_model.to(device)
-change_gpt_sovits_weights(gpt_path=gpt_path, sovits_path=sovits_path)
+change_gpt_sovits_weights(gpt_path=gpt_path, sovits_path=sovits_path, trusted=True)
 
 
 # --------------------------------
