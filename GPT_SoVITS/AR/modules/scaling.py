@@ -261,7 +261,7 @@ class ActivationBalancer(torch.nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         if torch.jit.is_scripting() or not x.requires_grad or torch.jit.is_tracing():
-            return _no_op(x)
+            return x
 
         count = self.cpu_count
         self.cpu_count += 1
@@ -306,7 +306,7 @@ class ActivationBalancer(torch.nn.Module):
                 self.channel_dim,
             )
         else:
-            return _no_op(x)
+            return x
 
 
 def BalancedDoubleSwish(d_model, channel_dim=-1, max_abs=10.0, min_prob=0.25) -> nn.Sequential:
