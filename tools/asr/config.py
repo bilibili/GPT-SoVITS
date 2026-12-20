@@ -18,7 +18,7 @@ asr_dict = {
         "precision": ["float32"],
     },
     "Fun-ASR-Nano（速度更慢，更准）": {
-        "lang": ["zh", "en", "ja", "ko", "yue", "auto"],
+        "lang": ["zh", "en", "ja", "ko", "yue"],
         "size": ["large"],
         "path": "funasr_asr.py",
         "backend": "fun-asr-nano",

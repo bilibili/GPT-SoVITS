@@ -136,6 +136,9 @@ def create_model(language="zh", **kwargs):
 
 
 def execute_asr(input_folder, output_folder, model_size, language, backend="fun-asr-nano"):
+    if language.lower() == "auto":
+        raise ValueError("FunASR requires an explicit language for training labels. Use Faster Whisper for auto detection.")
+
     input_file_names = os.listdir(input_folder)
     input_file_names.sort()
 
@@ -171,7 +174,8 @@ if __name__ == "__main__":
     parser.add_argument("-o", "--output_folder", type=str, required=True, help="Output folder to store transcriptions.")
     parser.add_argument("-s", "--model_size", type=str, default="large", help="Model Size of FunASR is Large")
     parser.add_argument(
-        "-l", "--language", type=str, default="zh", choices=["zh", "yue", "ja", "en", "ko", "auto"], help="Language of the audio files."
+        "-l", "--language", type=str, default="zh", choices=["zh", "yue", "ja", "en", "ko"],
+        help="Language for training labels. Use Faster Whisper for automatic detection.",
     )
     parser.add_argument(
         "-p", "--precision", type=str, default="float16", choices=["float16", "float32"], help="fp16 or fp32"
