@@ -20,7 +20,8 @@ else:
 
 torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = True
 torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = True
-torch.backends.cudnn.benchmark = True
+# Keep cuDNN benchmark off: variable-length TTS inputs make per-shape algorithm search dominate decode time.
+torch.backends.cudnn.benchmark = False
 torch.backends.cudnn.enabled = True
 
 
