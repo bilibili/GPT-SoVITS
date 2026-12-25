@@ -814,6 +814,7 @@ def test_export_metadata_documents_runtime_contract(tmp_path, monkeypatch):
     assert metadata["VitsReferenceInput"] == "reference_spectrogram"
     assert metadata["ReferenceSpectrogramShape"] == [1, 1025, "reference_frames"]
     assert metadata["VitsSpeed"] == 1
+    assert metadata["VitsSupportsDynamicSpeed"] is True
     assert metadata["VitsNoiseShape"] == [1, 192, "semantic_length * 2"]
     assert metadata["VitsNoiseScaledByCaller"] is True
     assert metadata["VitsDefaultNoiseScale"] == 0.5
@@ -829,56 +830,43 @@ def test_minimal_vits_wrapper_real_onnx_and_ort(tmp_path):
     onnx = pytest.importorskip("onnx")
     ort = pytest.importorskip("onnxruntime")
 
-    class TinyVitsDecoder(torch.nn.Module):
-        def forward(self, semantic, text, reference_spectrogram, noise_scale=0.5, noise=None):
-            value = (
-                semantic.float().mean()
-                + text.float().mean()
-                + reference_spectrogram.mean()
-                + noise.mean() * noise_scale
-            )
-            return value.reshape(1, 1, 1).expand(1, 1, 4)
+    from module.models_onnx import SynthesizerTrn
 
-    wrapper = onnx_export._make_vits_wrapper(TinyVitsDecoder(), pro=False)
-    output = tmp_path / "vits.onnx"
-    inputs = (
-        torch.ones((1, 3), dtype=torch.long),
-        torch.ones((1, 1, 4), dtype=torch.long),
-        torch.randn((1, 9, 5)),
-        torch.randn((1, 4, 8)),
-    )
-    torch.onnx.export(
-        wrapper,
-        inputs,
-        output,
-        opset_version=17,
-        input_names=["text", "semantic", "reference_spectrogram", "noise"],
-        output_names=["audio"],
-        dynamic_axes={
-            "text": {1: "text_length"},
-            "semantic": {2: "semantic_length"},
-            "reference_spectrogram": {2: "reference_frames"},
-            "noise": {2: "vits_frame_length"},
-            "audio": {0: "audio_samples"},
-        },
-    )
+    torch.manual_seed(19)
+    config = _tiny_sovits_config()["model"]
+    decoder = SynthesizerTrn(1025, 32, semantic_frame_rate="25hz", version="v2", **config).eval()
+    onnx_export._export_vits(torch, decoder, {**config, "filter_length": 2048}, "v2", tmp_path, "tiny", 17)
+    output = tmp_path / "tiny_vits.onnx"
     model = onnx.load(output)
     onnx.checker.check_model(model)
     operators = {node.op_type for node in model.graph.node}
     assert not any("STFT" in operator.upper() for operator in operators)
     assert not any("RANDOM" in operator.upper() for operator in operators)
     session = ort.InferenceSession(str(output), providers=["CPUExecutionProvider"])
-    result = session.run(
-        ["audio"],
-        {
-            "text": inputs[0].numpy(),
-            "semantic": inputs[1].numpy(),
-            "reference_spectrogram": inputs[2].numpy(),
-            "noise": inputs[3].numpy(),
-        },
-    )[0]
-    assert result.shape == (4,)
-    assert torch.isfinite(torch.from_numpy(result)).all()
+    text = torch.ones(1, 11, dtype=torch.long)
+    semantic = torch.randint(0, 1024, (1, 1, 19))
+    refer = torch.randn(1, 1025, 43)
+    for speed in (1.0, 0.88):
+        frames = semantic.shape[-1] * 2
+        if speed != 1:
+            frames = int(frames / speed) + 1
+        # Match the noise sampled internally by the eager speed path.
+        torch.manual_seed(42)
+        noise = torch.randn(1, config["inter_channels"], frames) * 0.5
+        torch.manual_seed(42)
+        with torch.no_grad():
+            expected = decoder(semantic, text, refer, speed=speed)[0, 0]
+        result = session.run(
+            ["audio"],
+            {
+                "text": text.numpy(),
+                "semantic": semantic.numpy(),
+                "reference_spectrogram": refer.numpy(),
+                "noise": noise.numpy(),
+            },
+        )[0]
+        assert result.shape == (frames * 2,)
+        torch.testing.assert_close(torch.from_numpy(result), expected, rtol=1e-4, atol=1e-5)
 
 
 def test_t2s_sampling_core_real_onnx_and_ort(tmp_path):
@@ -1146,7 +1134,7 @@ def test_v5_cfm_real_onnx_and_ort(tmp_path):
     assert (actual - expected).abs().max().item() < 1e-5
 
 
-def _v5_config():
+def _tiny_sovits_config():
     return {
         "model": dict(
             inter_channels=192,
@@ -1179,7 +1167,7 @@ def test_v5_encp_and_vocoder_real_onnx_and_ort(tmp_path, monkeypatch):
     from module import models_onnx
 
     monkeypatch.setattr(models_onnx, "DiT", lambda **_: _tiny_v5_dit(text_dim=512))
-    config = _v5_config()
+    config = _tiny_sovits_config()
     model = models_onnx.SynthesizerTrnV3(
         1025, 32, semantic_frame_rate="25hz", version="v5dev", **config["model"]
     ).eval()
@@ -1240,7 +1228,7 @@ def test_v5_lora_build_merges_real_peft_and_requires_base(
     base = SmallSynthesizer()
     base_path = tmp_path / "base.pth"
     with base_path.open("wb") as base_file:
-        torch.save({"config": _v5_config(), "weight": base.state_dict()}, base_file)
+        torch.save({"config": _tiny_sovits_config(), "weight": base.state_dict()}, base_file)
     base.cfm = get_peft_model(
         base.cfm,
         LoraConfig(
@@ -1254,7 +1242,7 @@ def test_v5_lora_build_merges_real_peft_and_requires_base(
     weight = {
         name: value for name, value in base.state_dict().items() if "lora_" in name
     }
-    checkpoint = {"config": _v5_config(), "weight": weight, "lora_rank": 2}
+    checkpoint = {"config": _tiny_sovits_config(), "weight": weight, "lora_rank": 2}
     with pytest.raises(FileNotFoundError, match="v5 base SoVITS checkpoint not found"):
         onnx_export.build_vits_model(checkpoint, version, tmp_path / "missing.pth")
     merged, config = onnx_export.build_vits_model(checkpoint, version, base_path)
@@ -1348,6 +1336,7 @@ def test_v5_export_dispatches_three_graphs_and_metadata(
     assert metadata["VitsSampleSteps"] == steps
     assert metadata["VitsCfgRate"] == cfg
     assert metadata["VitsNoiseTemperature"] == 0.875
+    assert "VitsSupportsDynamicSpeed" not in metadata
     assert "VitsNoiseScaledByCaller" not in metadata
     assert "VitsDefaultNoiseScale" not in metadata
     assert metadata["AcousticGraphs"] == [

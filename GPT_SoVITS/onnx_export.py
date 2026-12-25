@@ -632,6 +632,7 @@ def export(args: argparse.Namespace) -> None:
     else:
         metadata.update(
             VitsNoiseShape=[1, vits_config["inter_channels"], "semantic_length * 2"],
+            VitsSupportsDynamicSpeed=True,
             VitsNoiseScaledByCaller=True,
             VitsDefaultNoiseScale=0.5,
         )

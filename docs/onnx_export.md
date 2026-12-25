@@ -54,15 +54,20 @@ reference_spectrogram = waveform_to_spectrogram(
 
 The Python helper matches the model preprocessing contract: it applies reflect padding of `(filter_length - hop_length) // 2` samples on both sides, uses a Hann window of `win_length`, calls `torch.stft` with `n_fft=filter_length`, `hop_length=hop_length`, `win_length=win_length`, and `center=False`, then returns the magnitude. It runs entirely in Python/PyTorch and is not part of the exported graph. A non-Python runtime must produce an equivalent magnitude spectrogram. v1 consumes all `filter_length // 2 + 1` frequency bins; v2, v2Pro, and v2ProPlus use the first 704 channels internally. The JSON metadata records the external input shape in `ReferenceSpectrogramShape`.
 
-Supply `noise` as a float tensor shaped:
+For v1, v2, v2Pro, and v2ProPlus graphs with `VitsSupportsDynamicSpeed: true`,
+set the speed through the last dimension of `noise`. There is no separate `speed`
+input. `VitsSpeed: 1` and `VitsNoiseShape` describe the default (`2S` frames for
+`S` semantic tokens). For example, use `speed = 0.88` for slower speech:
 
-```text
-[1, inter_channels, semantic_length * 2]
+```python
+S = semantic.shape[-1]
+frames = 2 * S if speed == 1 else int(2 * S / speed) + 1
+noise = torch.randn(1, inter_channels, frames) * noise_scale
 ```
 
-For v1, v2, v2Pro, and v2ProPlus, sample standard normal noise and multiply it by `noise_scale` **before** passing it to the graph, e.g. `noise = torch.randn(1, inter_channels, semantic_length * 2) * noise_scale`. The graph does not apply the scale again. The JSON metadata records `VitsNoiseScaledByCaller: true` and the recommended default `VitsDefaultNoiseScale: 0.5`.
+Multiply standard normal noise by `noise_scale` **before** passing it to the graph. The graph does not apply the scale again. The JSON metadata records `VitsNoiseScaledByCaller: true` and the recommended default `VitsDefaultNoiseScale: 0.5`.
 
-This `2S` time contract applies to the exported fixed `speed=1` path. A future graph that exposes another speed factor must derive the noise time dimension from the encoder output instead. The metadata records the current contract in `VitsNoiseShape`. Noise is explicit so the graph does not contain `RandomNormalLike`; reusing the same noise reproduces the same SoVITS latent sample.
+Noise is explicit so the graph does not contain `RandomNormalLike`; reusing the same noise reproduces the same SoVITS latent sample.
 
 v2Pro and v2ProPlus add `speaker_embedding`, fixed to shape `[1, 20480]`. Despite the historical input name, this is the flattened 20,480-value fbank feature produced by the official `SV.compute_embedding3` preprocessing. It is **not** a 192/256/512-dimensional speaker embedding and is not the internal `ge` or `ge_512` tensor. The speaker-verification model is not embedded in the graph.
 

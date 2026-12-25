@@ -204,7 +204,7 @@ class TextEncoder(nn.Module):
 
         self.proj = nn.Conv1d(hidden_channels, out_channels * 2, 1)
 
-    def forward(self, y, text, ge, speed=1):
+    def forward(self, y, text, ge, speed=1, target_length=None):
         y_mask = torch.ones_like(y[:1, :1, :])
 
         y = self.ssl_proj(y * y_mask) * y_mask
@@ -217,9 +217,11 @@ class TextEncoder(nn.Module):
         y = self.mrte(y, y_mask, text, text_mask, ge)
 
         y = self.encoder2(y * y_mask, y_mask)
-        if speed != 1:
-            y = F.interpolate(y, size=int(y.shape[-1] / speed) + 1, mode="linear")
-            y_mask = F.interpolate(y_mask, size=y.shape[-1], mode="nearest")
+        if target_length is None and speed != 1:
+            target_length = int(y.shape[-1] / speed) + 1
+        if target_length is not None:
+            y = F.interpolate(y, size=target_length, mode="linear", align_corners=False)
+            y_mask = F.interpolate(y_mask, size=target_length, mode="nearest")
 
         stats = self.proj(y) * y_mask
         m, logs = torch.split(stats, self.out_channels, dim=1)
@@ -891,11 +893,10 @@ class SynthesizerTrn(nn.Module):
             dquantized = torch.cat([quantized, quantized]).permute(1, 2, 0)
             quantized = dquantized.contiguous().view(1, self.ssl_dim, -1)
 
-        if self.is_v2pro:
-            ge_ = self.ge_to512(ge.transpose(2, 1)).transpose(2, 1)
-            x, m_p, logs_p, y_mask = self.enc_p(quantized, text, ge_, speed)
-        else:
-            x, m_p, logs_p, y_mask = self.enc_p(quantized, text, ge, speed)
+        encoder_ge = self.ge_to512(ge.transpose(2, 1)).transpose(2, 1) if self.is_v2pro else ge
+        _, m_p, logs_p, y_mask = self.enc_p(
+            quantized, text, encoder_ge, speed, target_length=noise.shape[-1] if noise is not None else None
+        )
 
         # ONNX wrappers pass caller-scaled noise with noise_scale=1.0.
         # Keep the fallback for existing eager callers of this ONNX-specific model.
