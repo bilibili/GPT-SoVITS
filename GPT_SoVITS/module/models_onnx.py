@@ -897,7 +897,7 @@ class SynthesizerTrn(nn.Module):
         else:
             x, m_p, logs_p, y_mask = self.enc_p(quantized, text, ge, speed)
 
-        # ONNX export supplies noise explicitly so the graph contains no random operator.
+        # ONNX wrappers pass caller-scaled noise with noise_scale=1.0.
         # Keep the fallback for existing eager callers of this ONNX-specific model.
         if noise is None:
             noise = torch.randn_like(m_p)

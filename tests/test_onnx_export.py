@@ -815,6 +815,8 @@ def test_export_metadata_documents_runtime_contract(tmp_path, monkeypatch):
     assert metadata["ReferenceSpectrogramShape"] == [1, 1025, "reference_frames"]
     assert metadata["VitsSpeed"] == 1
     assert metadata["VitsNoiseShape"] == [1, 192, "semantic_length * 2"]
+    assert metadata["VitsNoiseScaledByCaller"] is True
+    assert metadata["VitsDefaultNoiseScale"] == 0.5
     assert metadata["RequiresSpeakerEmbedding"] is True
     assert metadata["SpeakerEmbeddingSize"] == 20480
     assert "flattened fbank" in metadata["SpeakerEmbeddingKind"]
@@ -828,12 +830,12 @@ def test_minimal_vits_wrapper_real_onnx_and_ort(tmp_path):
     ort = pytest.importorskip("onnxruntime")
 
     class TinyVitsDecoder(torch.nn.Module):
-        def forward(self, semantic, text, reference_spectrogram, noise=None):
+        def forward(self, semantic, text, reference_spectrogram, noise_scale=0.5, noise=None):
             value = (
                 semantic.float().mean()
                 + text.float().mean()
                 + reference_spectrogram.mean()
-                + noise.mean()
+                + noise.mean() * noise_scale
             )
             return value.reshape(1, 1, 1).expand(1, 1, 4)
 
@@ -933,26 +935,24 @@ def test_t2s_sampling_core_real_onnx_and_ort(tmp_path):
     assert second_token.shape == torch_token.shape
 
 
-def test_vits_wrapper_forwards_explicit_noise(monkeypatch):
+@pytest.mark.parametrize("pro", [False, True])
+def test_vits_wrapper_forwards_explicit_noise(pro):
     class DummyVits(torch.nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.noise = None
-
-        def forward(self, semantic, text, refer, noise=None):
-            self.noise = noise
+        def forward(self, semantic, text, refer, noise_scale=0.5, sv_emb=None, noise=None):
+            assert noise_scale == 1.0
+            assert noise is supplied_noise
             return torch.zeros((1, 1, 4))
 
-    model = DummyVits()
-    wrapper = onnx_export._make_vits_wrapper(model, pro=False)
-    noise = torch.randn(1, 4, 6)
+    wrapper = onnx_export._make_vits_wrapper(DummyVits(), pro=pro)
+    supplied_noise = torch.randn(1, 4, 6) * 0.5
+    speaker_args = (torch.randn(1, 20480),) if pro else ()
     wrapper(
         torch.ones((1, 3), dtype=torch.long),
         torch.ones((1, 1, 3), dtype=torch.long),
         torch.randn(1, 4, 8),
-        noise,
+        supplied_noise,
+        *speaker_args,
     )
-    assert model.noise is noise
 
 
 def test_python_waveform_helper_produces_magnitude_spectrogram():
@@ -1348,6 +1348,8 @@ def test_v5_export_dispatches_three_graphs_and_metadata(
     assert metadata["VitsSampleSteps"] == steps
     assert metadata["VitsCfgRate"] == cfg
     assert metadata["VitsNoiseTemperature"] == 0.875
+    assert "VitsNoiseScaledByCaller" not in metadata
+    assert "VitsDefaultNoiseScale" not in metadata
     assert metadata["AcousticGraphs"] == [
         "v5_vits_encp.onnx",
         "v5_vits_cfm.onnx",

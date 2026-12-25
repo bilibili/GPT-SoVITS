@@ -148,7 +148,9 @@ def _make_vits_wrapper(model, pro: bool):
             self.model = model
 
         def forward(self, text, semantic, reference_spectrogram, noise):
-            return self.model(semantic, text, reference_spectrogram, noise=noise)[0, 0]
+            return self.model(
+                semantic, text, reference_spectrogram, noise_scale=1.0, noise=noise
+            )[0, 0]
 
     class ProVitsWrapper(nn.Module):
         def __init__(self):
@@ -163,6 +165,7 @@ def _make_vits_wrapper(model, pro: bool):
                 semantic,
                 text,
                 reference_spectrogram,
+                noise_scale=1.0,
                 sv_emb=speaker_embedding,
                 noise=noise,
             )[0, 0]
@@ -608,7 +611,6 @@ def export(args: argparse.Namespace) -> None:
             "reference_frames",
         ],
         "VitsSpeed": 1,
-        "VitsNoiseShape": [1, vits_config["inter_channels"], "semantic_length * 2"],
         "T2SSamplingRandomShape": [t2s.vocab_size],
         "T2SSamplingRandomDistribution": "uniform (0, 1)",
         "RuntimeMustStopOnEOS": True,
@@ -626,6 +628,12 @@ def export(args: argparse.Namespace) -> None:
                 f"{name}_vits_cfm.onnx",
                 f"{name}_vocoder.onnx",
             ],
+        )
+    else:
+        metadata.update(
+            VitsNoiseShape=[1, vits_config["inter_channels"], "semantic_length * 2"],
+            VitsNoiseScaledByCaller=True,
+            VitsDefaultNoiseScale=0.5,
         )
     (output_dir / f"{name}.json").write_text(
         json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
