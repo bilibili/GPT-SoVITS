@@ -16,6 +16,34 @@ import string
 
 from pypinyin.constants import SUPPORT_UCS4
 
+MEASURE_UNITS = {
+    "cm2": "平方厘米",
+    "cm²": "平方厘米",
+    "cm3": "立方厘米",
+    "cm³": "立方厘米",
+    "cm": "厘米",
+    "db": "分贝",
+    "ds": "毫秒",
+    "kg": "千克",
+    "km": "千米",
+    "m2": "平方米",
+    "m²": "平方米",
+    "m³": "立方米",
+    "m3": "立方米",
+    "ml": "毫升",
+    "m": "米",
+    "mm": "毫米",
+    "mm2": "平方毫米",
+    "mm²": "平方毫米",
+    "mm3": "立方毫米",
+    "mm³": "立方毫米",
+    "s": "秒",
+}
+
+# 优先匹配完整单位（如 mm²、mm、m），避免替换英文单词中的字母。
+_UNIT_NAMES = "|".join(re.escape(unit) for unit in sorted(MEASURE_UNITS, key=len, reverse=True))
+RE_MEASURE = re.compile(rf"(?<![A-Za-z])(?:{_UNIT_NAMES})(?![A-Za-z])")
+
 # 全角半角转换
 # 英文字符全角 -> 半角映射表 (num: 52)
 F2H_ASCII_LETTERS = {ord(char) + 65248: ord(char) for char in string.ascii_letters}

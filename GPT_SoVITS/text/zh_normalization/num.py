@@ -20,6 +20,8 @@ import re
 from collections import OrderedDict
 from typing import List
 
+from .constants import RE_MEASURE
+
 DIGITS = {str(i): tran for i, tran in enumerate("零一二三四五六七八九")}
 UNITS = OrderedDict(
     {
@@ -240,9 +242,8 @@ def replace_range(match) -> str:
 
 
 # ~至表达式
-RE_TO_RANGE = re.compile(
-    r"((-?)((\d+)(\.\d+)?)|(\.(\d+)))(%|°C|℃|度|摄氏度|cm2|cm²|cm3|cm³|cm|db|ds|kg|km|m2|m²|m³|m3|ml|m|mm|s)[~]((-?)((\d+)(\.\d+)?)|(\.(\d+)))(%|°C|℃|度|摄氏度|cm2|cm²|cm3|cm³|cm|db|ds|kg|km|m2|m²|m³|m3|ml|m|mm|s)"
-)
+_QUANTITY = rf"(?:{RE_NUMBER.pattern})(?:%|°C|℃|度|摄氏度|{RE_MEASURE.pattern})"
+RE_TO_RANGE = re.compile(rf"{_QUANTITY}~{_QUANTITY}")
 
 
 def replace_to_range(match) -> str:
@@ -257,6 +258,8 @@ def replace_to_range(match) -> str:
 
 
 RE_VERSION_NUM = re.compile(r"((\d+)(\.\d+)(\.\d+)?(\.\d+)+)")
+
+
 def replace_vrsion_num(match) -> str:
     """
     Args:
@@ -271,7 +274,6 @@ def replace_vrsion_num(match) -> str:
         else:
             result += num2str(c)
     return result
-
 
 
 def _get_value(value_string: str, use_zero: bool = True) -> List[str]:

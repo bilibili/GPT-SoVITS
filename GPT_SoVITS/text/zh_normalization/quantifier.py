@@ -13,30 +13,13 @@
 # limitations under the License.
 import re
 
+from .constants import MEASURE_UNITS as measure_dict
+from .constants import RE_MEASURE
 from .num import num2str
 
 # 温度表达式，温度会影响负号的读法
 # -3°C 零下三度
 RE_TEMPERATURE = re.compile(r"(-?)(\d+(\.\d+)?)(°C|℃|度|摄氏度)")
-measure_dict = {
-    "cm2": "平方厘米",
-    "cm²": "平方厘米",
-    "cm3": "立方厘米",
-    "cm³": "立方厘米",
-    "cm": "厘米",
-    "db": "分贝",
-    "ds": "毫秒",
-    "kg": "千克",
-    "km": "千米",
-    "m2": "平方米",
-    "m²": "平方米",
-    "m³": "立方米",
-    "m3": "立方米",
-    "ml": "毫升",
-    "m": "米",
-    "mm": "毫米",
-    "s": "秒",
-}
 
 
 def replace_temperature(match) -> str:
@@ -57,7 +40,4 @@ def replace_temperature(match) -> str:
 
 
 def replace_measure(sentence) -> str:
-    for q_notation in measure_dict:
-        if q_notation in sentence:
-            sentence = sentence.replace(q_notation, measure_dict[q_notation])
-    return sentence
+    return RE_MEASURE.sub(lambda match: measure_dict[match.group()], sentence)
