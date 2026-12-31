@@ -150,6 +150,9 @@ $innerTar = Get-ChildItem "$tmpDir" -Filter "*.tar" | Select-Object -First 1
 Remove-Item $jtalkTar
 Remove-Item $innerTar.FullName
 
+& $PYTHON -c "from tools.portable_runtime import write_user_paths; write_user_paths()"
+if ($LASTEXITCODE -ne 0) { throw "Failed to prepare bundled Python import paths" }
+
 Write-Host "[INFO] Preparing final directory $pkgName ..."
 $items = @(Get-ChildItem -Filter "*.sh") +
          @(Get-ChildItem -Filter "*.ipynb") +

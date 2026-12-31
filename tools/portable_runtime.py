@@ -23,6 +23,16 @@ _FLASH_IMPORT_READY = False
 _FLASH_IMPORT_LOCK = RLock()
 
 
+def write_user_paths(site_packages=SITE_PACKAGES, project_root=PROJECT_ROOT) -> None:
+    """Keep bundled paths relative to users.pth so the package can move."""
+    site_packages = Path(site_packages)
+    root = Path(project_root)
+    if site_packages == root / "runtime" / "Lib" / "site-packages":
+        root = Path(os.path.relpath(root, site_packages))
+    paths = ("", "GPT_SoVITS/BigVGAN", "tools", "tools/asr", "GPT_SoVITS", "tools/uvr5")
+    (site_packages / "users.pth").write_text("".join(f"{root / path}\n" for path in paths))
+
+
 def _prepare_dlls() -> None:
     global _DLL_READY
     if _DLL_READY or os.name != "nt":
