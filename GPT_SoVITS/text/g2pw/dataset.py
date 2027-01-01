@@ -48,21 +48,14 @@ def prepare_onnx_input(
     input_ids = []
     token_type_ids = []
     attention_masks = []
-    phoneme_masks = []
+    # Only the queried characters need a dense mask in the ONNX batch.
+    phoneme_masks = np.full((len(texts), len(labels)), 0 if use_mask else 1, dtype=np.float32)
     char_ids = []
     position_ids = []
     tokenized_cache = {}
 
     if char2id is None:
         char2id = {char: idx for idx, char in enumerate(chars)}
-    if use_mask:
-        if char_phoneme_masks is None:
-            char_phoneme_masks = {
-                char: [1 if i in char2phonemes[char] else 0 for i in range(len(labels))]
-                for char in char2phonemes
-            }
-    else:
-        full_phoneme_mask = [1] * len(labels)
 
     for idx in range(len(texts)):
         text = (truncated_texts if window_size else texts)[idx].lower()
@@ -128,16 +121,18 @@ def prepare_onnx_input(
 
         query_char = text_for_query[query_id_for_query]
         if use_mask:
-            phoneme_mask = char_phoneme_masks[query_char]
-        else:
-            phoneme_mask = full_phoneme_mask
+            if char_phoneme_masks is not None:
+                phoneme_masks[idx] = char_phoneme_masks[query_char]
+            else:
+                for label_id in char2phonemes[query_char]:
+                    if 0 <= label_id < len(labels):
+                        phoneme_masks[idx, label_id] = 1
         char_id = char2id[query_char]
         position_id = text2token_for_query[query_id_for_query] + 1  # [CLS] token locate at first place
 
         input_ids.append(input_id)
         token_type_ids.append(token_type_id)
         attention_masks.append(attention_mask)
-        phoneme_masks.append(phoneme_mask)
         char_ids.append(char_id)
         position_ids.append(position_id)
 
@@ -150,7 +145,7 @@ def prepare_onnx_input(
         "input_ids": np.array(_pad_sequences(input_ids, pad_value=0)).astype(np.int64),
         "token_type_ids": np.array(_pad_sequences(token_type_ids, pad_value=0)).astype(np.int64),
         "attention_masks": np.array(_pad_sequences(attention_masks, pad_value=0)).astype(np.int64),
-        "phoneme_masks": np.array(phoneme_masks).astype(np.float32),
+        "phoneme_masks": phoneme_masks,
         "char_ids": np.array(char_ids).astype(np.int64),
         "position_ids": np.array(position_ids).astype(np.int64),
     }

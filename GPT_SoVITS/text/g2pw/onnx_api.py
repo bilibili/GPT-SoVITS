@@ -149,14 +149,6 @@ class _G2PWBaseOnnxConverter:
 
         self.chars = sorted(list(self.char2phonemes.keys()))
         self.char2id = {char: idx for idx, char in enumerate(self.chars)}
-        self.char_phoneme_masks = (
-            {
-                char: [1 if i in self.char2phonemes[char] else 0 for i in range(len(self.labels))]
-                for char in self.char2phonemes
-            }
-            if self.config.use_mask
-            else None
-        )
 
         self.polyphonic_chars_new = set(self.chars)
         for char in self.non_polyphonic:
@@ -225,7 +217,6 @@ class _G2PWBaseOnnxConverter:
             use_mask=self.config.use_mask,
             window_size=None,
             char2id=self.char2id,
-            char_phoneme_masks=self.char_phoneme_masks,
         )
 
         if not model_input:
