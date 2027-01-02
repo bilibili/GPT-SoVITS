@@ -29,8 +29,13 @@ def get_rms(
     slices[axis] = slice(0, None, hop_length)
     x = xw[tuple(slices)]
 
-    # Calculate power
-    power = np.mean(np.abs(x) ** 2, axis=-2, keepdims=True)
+    # x views y. With overlapping frames, square the private padded copy
+    # only once. Keep the original reduction layout for unit strides.
+    if y.ndim == 1 and y.dtype.kind == "f" and 1 < hop_length <= frame_length // 2:
+        np.square(y, out=y)
+    else:
+        x = np.abs(x) ** 2
+    power = np.mean(x, axis=-2, keepdims=True)
 
     return np.sqrt(power)
 
