@@ -242,41 +242,21 @@ def get_batch_logps(
 
 
 def make_reject_y(y_o, y_lens):
-    def repeat_P(y):
-        range_idx, _ = torch.randint(0, len(y), size=(2,)).sort()
-        pre = y[: range_idx[0]]
-        shf = y[range_idx[1] :]
-        range_text = y[range_idx[0] : range_idx[1]]
-        new_y = torch.cat([pre, range_text, range_text, shf])
-        return new_y
+    """Repeat or drop a span of valid semantic tokens, then pad the new batch."""
+    rejected = []
+    for index, length in enumerate(y_lens.tolist()):
+        tokens = y_o[index, :length]
+        if length == 0:
+            rejected.append(tokens)
+            continue
 
-    def lost_P(y):
-        range_idx, _ = torch.randint(0, len(y), size=(2,)).sort()
-        pre = y[: range_idx[0]]
-        shf = y[range_idx[1] :]
-        range_text = y[range_idx[0] : range_idx[1]]
-        new_y = torch.cat([pre, shf])
-        return new_y
+        # Keep the operation and span draws in the same order as before.
+        repeat = torch.randint(0, 2, size=(1,)).item() == 0
+        start, end = torch.randint(0, length, size=(2,)).sort().values.tolist()
+        if repeat:
+            rejected.append(torch.cat([tokens[:end], tokens[start:]]))
+        else:
+            rejected.append(torch.cat([tokens[:start], tokens[end:]]))
 
-    bs = len(y_lens)
-    reject_y = []
-    reject_y_lens = []
-    for b in range(bs):
-        process_item_idx = torch.randint(0, 2, size=(1,))[0]
-        if process_item_idx == 0:
-            new_y = repeat_P(y_o[b])
-            reject_y.append(new_y)
-            reject_y_lens.append(len(new_y))
-        elif process_item_idx == 1:
-            new_y = lost_P(y_o[b])
-            reject_y.append(new_y)
-            reject_y_lens.append(len(new_y))
-    max_length = max(reject_y_lens)
-    for b in range(bs):
-        pad_length = max_length - reject_y_lens[b]
-        reject_y[b] = torch.cat([reject_y[b], torch.zeros(pad_length, dtype=y_o.dtype, device=y_o.device)], dim=0)
-
-    reject_y = torch.stack(reject_y, dim=0)
-    reject_y_lens = torch.tensor(reject_y_lens, device=y_lens.device)
-
-    return reject_y, reject_y_lens
+    lengths = torch.tensor([len(row) for row in rejected], device=y_lens.device)
+    return torch.nn.utils.rnn.pad_sequence(rejected, batch_first=True), lengths
